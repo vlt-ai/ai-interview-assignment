@@ -81,18 +81,5 @@ See [EVALUATION.md](../EVALUATION.md) for detailed scoring criteria.
 - Consider the trade-off between accuracy and speed
 - Document your model choices and why you made them
 - Include error handling for edge cases
-- Test with various query types (objects, actions, attributes)
-
-## Submission
-
-When you're done:
-1. Ensure all tests pass locally
-2. Commit and push to your private repository
-3. Add `vlt-ai` as a collaborator so we can review:
-   ```bash
-   gh repo edit --add-collaborator vlt-ai
-   ```
-   Or go to your repo → Settings → Collaborators → Add `vlt-ai`
-4. Send your repo link to your recruiter
 
 Good luck!

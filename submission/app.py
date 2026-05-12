@@ -18,13 +18,52 @@ from typing import List, Tuple, Optional
 import tempfile
 import os
 
-# Import your implementation
-from main import VideoSearch
+from evaluation.evaluate import run_evaluation
 
+# Import your implementation
+try:
+    from .main import VideoSearch
+except Exception:
+    from main import VideoSearch
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Global searcher instance (reused across requests)
 _searcher: Optional[VideoSearch] = None
 _current_video: Optional[str] = None
+
+SUNSET_CSS = """
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&family=Fraunces:wght@600;700&display=swap');
+
+body {
+    font-family: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 15% 20%, #ffe2c4 0%, #fff3e8 35%, #f9c9b7 65%, #f3b889 100%);
+}
+
+.gradio-container {
+    background: transparent;
+}
+
+h1, h2, h3 {
+    font-family: 'Fraunces', ui-serif, Georgia, serif;
+    letter-spacing: 0.2px;
+}
+
+.gr-button {
+    border-radius: 12px !important;
+    background: linear-gradient(135deg, #ff7a59 0%, #ffb457 100%) !important;
+    border: none !important;
+    color: #1a120e !important;
+}
+
+.gr-box, .gr-panel, .gr-json, .gr-textbox, .gr-markdown {
+    border-radius: 14px !important;
+    border: 1px solid rgba(60, 40, 30, 0.12) !important;
+    background: rgba(255, 252, 248, 0.75) !important;
+    backdrop-filter: blur(6px);
+}
+"""
 
 
 def get_searcher() -> VideoSearch:
@@ -120,12 +159,47 @@ def search_video(
         return [], {}, f"Error during search: {str(e)}"
 
 
+def run_evaluation_report(
+    queries_path: str,
+    ground_truth_path: str,
+    top_k: int,
+) -> Tuple[dict, str]:
+    if _current_video is None:
+        return {}, "Please load a video first."
+
+    queries_path = queries_path.strip() if queries_path else ""
+    ground_truth_path = ground_truth_path.strip() if ground_truth_path else ""
+
+    if not queries_path:
+        return {}, "Queries path is required."
+    if not ground_truth_path:
+        return {}, "Ground truth path is required."
+
+    result = run_evaluation(
+        submission_path=str(REPO_ROOT / "submission"),
+        video_path=str(Path(_current_video).resolve()),
+        queries_path=queries_path,
+        ground_truth_path=ground_truth_path,
+        k=top_k,
+    )
+
+    summary_lines = [f"**Total Score:** {result.total_score:.2%}"]
+    for metric in result.metrics:
+        summary_lines.append(f"- {metric.name}: {metric.score:.2%}")
+    if result.errors:
+        summary_lines.append("**Errors:**")
+        summary_lines.extend([f"- {e}" for e in result.errors[:5]])
+
+    return result.to_dict(), "\n".join(summary_lines)
+
+
 def create_interface() -> gr.Blocks:
     """Create the Gradio interface."""
 
     with gr.Blocks(
         title="Video Scene Search",
-        theme=gr.themes.Soft(),
+        theme=gr.themes.Base(primary_hue="orange", secondary_hue="amber"),
+        css=SUNSET_CSS,
     ) as app:
         gr.Markdown(
             """
@@ -192,6 +266,23 @@ def create_interface() -> gr.Blocks:
                     label="Processing Statistics",
                 )
 
+        # Evaluation section
+        gr.Markdown("### Evaluation")
+        with gr.Row():
+            with gr.Column(scale=2):
+                queries_path_input = gr.Textbox(
+                    label="Queries Path",
+                    value=str(REPO_ROOT / "data" / "sample_queries.json"),
+                )
+                ground_truth_path_input = gr.Textbox(
+                    label="Ground Truth Path",
+                    value=str(REPO_ROOT / "data" / "ground_truth" / "sample_labels.json"),
+                )
+                eval_btn = gr.Button("Run Evaluation")
+            with gr.Column(scale=2):
+                eval_metrics = gr.JSON(label="Evaluation Metrics")
+                eval_summary = gr.Markdown()
+
         # Example queries
         gr.Markdown("### Example Queries")
         example_queries = gr.Examples(
@@ -216,6 +307,12 @@ def create_interface() -> gr.Blocks:
             fn=search_video,
             inputs=[query_input, top_k_slider],
             outputs=[results_gallery, stats_output, search_message],
+        )
+
+        eval_btn.click(
+            fn=run_evaluation_report,
+            inputs=[queries_path_input, ground_truth_path_input, top_k_slider],
+            outputs=[eval_metrics, eval_summary],
         )
 
         # Also trigger search on Enter in query box
